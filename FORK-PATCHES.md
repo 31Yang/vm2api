@@ -8,7 +8,7 @@
 |---|---|
 | 上游 | 最新 release `v1.5.090`（2026-12-04，commit `b5e83b8a9`），本地准备分支从该 tag cherry-pick rebase |
 | 线上基线 | VPS10 生产 `vm2api:v1.4.188-fp1`（2026-11-24 切换，schema 067）；对外实例 `vm2api:v1.4.056-fp1-test-prep`（源码 `21d5aeef`，schema 054，`KIN_SLOT_CONTAINER_PREFIX=test-`） |
-| 分支 | 本地准备分支 `fork-patches-v1.5.090-prep`（worktree `../vm2api-v1.5.090-prep`），源码提交 `47cd75a69`（"fix: re-port fork patches 4/9/12/14 onto v1.5.090"，15 文件 +549/−35 vs tag）；本台账 docs 提交不改变镜像内容。远端尚未推送，推送需用户 `--force-with-lease` |
+| 分支 | 本地准备分支 `fork-patches-v1.5.090-prep`（worktree `../vm2api-v1.5.090-prep`），源码提交 `47cd75a69`（"fix: re-port fork patches 4/9/12/14 onto v1.5.090"，15 文件 +549/−35 vs tag）+ 台账提交 `287bd3033`；**已推送 `origin/fork-patches-v1.5.090-prep`**（2026-12-04，普通 push 非强推）。。纯净对照分支 `origin/baseline-v1.5.090`（`b5e83b8a9`，仅用于 CI 对照，无 fork 提交） |
 | 保护点 | 纯净对照 worktree `../vm2api-v1.5.090-baseline`（`b5e83b8a9`）。1.4.188 / 156 的 prep/baseline worktree 与候选镜像保留（可作中途备选），083 系列在闭环前保留 |
 | 镜像 | 候选 `vm2api:v1.5.090-fp1`（待构建；镜像内必须含 Dockerfile 预编译的 `bin/kin-scheduler`，缺失时控制面 `/health` 200 但数据面全 503 `scheduler_unavailable`） |
 | 生产备份/回滚 | 切换脚本内做面板 hold + `VACUUM INTO` 一致性快照（预期 schema 067）+ unit/runtime.env/routing/distill/vms JSON 保护目录；回滚 tag 按实际旧镜像生成（`vm2api:v1.4.188-fp1-pre-15090`）。迁移 068–080 全 additive，紧急回滚可切旧镜像容忍新列 |
@@ -70,9 +70,9 @@
 - 补丁裁决：保留 4、9、12、14；**补丁 13 退役**（上游原生覆盖）；补丁 3 与候选 10 维持下线。
 - Windows 六文件专项（gwc/cli-hop-body/container-name/jev-intercept/schedule-state/upstream-error-policy）：**214 tests / 214 pass / 0 fail / 66 skip**（skip 为 Windows 下 unix socket 用例；188 为 251/187/0 的平台差异来自上游 v1.5.090 测试文件扩增）。
 - Biome：fork 改动 15 文件全部通过；仓库内另有 15 处**上游既有** format 报错（`crag-subscription-files`、`account-warmup`、`codex-models` 等，非 fork 改动，未修）。
-- 全量隔离单测：待跑（prep vs 纯净 baseline 逐文件比对）。
-- Go：本机无 Go 工具链，`worker/internal` 上游改动需在 VPS10 `golang:1.25-bookworm` 容器 `--network host` 下跑 `go test -race ./...`。
-- 镜像：待 VPS10 独立 Docker 构建（`--network host`，Rust 1.86 阶段编译 `kin-scheduler`）。
+- 全量隔离单测（GitHub Actions，`workflow_dispatch full=true`）：prep **554 文件 / 6 失败**，纯净 baseline **553 文件 / 6 失败**，**失败集合逐文件完全一致 → fork 零新增失败**。6 个均为上游基线红：`bench-20k`、`issue-1776-active-usage-reconcile`、`zero-caller-system`、`zero-template-compatibility`（发布说明已承认）+ `zero-cache-breakpoints`（fixture 缺 `eager_input_streaming` 字段）、`crag-local-capability-runtime`（断言写 `node_cooldown`，代码已改 `model_cooldown`）。prep 多出的 1 个文件是 fork 专属 `container-name.test.mjs`（通过）。CI：`ci` run 47267605328（prep）/ 47268958912（baseline），`pg-redis-integration` 两侧均 **success**（真实 PostgreSQL 18 + Redis 8 迁移/读写）。
+- Go：本机无 Go 工具链，`worker/internal` 上游改动需在 VPS10 `golang:1.25-bookworm` 容器 `--network host` 下跑 `go test -race ./...`（fork 未改 worker）。
+- 镜像：待 VPS10 独立 Docker 构建（`--network host`，Rust 1.86 阶段编译 `kin-scheduler`）；构建脚本 `../vps/vm2api-build-v15090.sh` 已就位（含 `bin/kin-scheduler` 等 helper 存在性与 `--version` 校验）。
 - **性能相关（本次升级的主诉求）**：`cli-node` 换 cache-prefix-v2（`5ad2a938`/`#2540` 解决 sessionless 候选快照哈希）、调度收敛 Rust SSOT（`51994367`/`89d8ca11`）、egress 探测离事件循环（`08731a1c`）、连续性诊断哈希走请求上下文（`92b7515c`）、`kin-egress` 进程扫描 200ms→5ms（`1b4b5b3`/`#2610`）。这些正是对外实例 5–7 秒 R 态停顿的候选根因修复。
 
 ## 下次升级标准门槛（VPS10）
