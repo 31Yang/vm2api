@@ -359,6 +359,12 @@ function continueWithoutCooldown({ scope, reason, retrySameAccount = true } = {}
   }
 }
 
+function isLocalCapacityRefusal(workerCode, message) {
+  const hay = `${workerCode} ${message}`
+  // Kernel admission uses this exact local shape. A bare upstream "overloaded" stays on the provider circuit.
+  return /\bno_capacity\b/i.test(hay) || /runtime overloaded/i.test(hay)
+}
+
 /** crag-v2: `process_error` "Claude process exited (None): Claude native process exited with code …". */
 export function isNativeProcessExit(workerCode, text) {
   if (workerCode === 'process_error') return true
@@ -997,6 +1003,15 @@ function classifyUpstreamResultRaw(
       /socks|proxy/i.test(combinedHay)
     ) {
       return proxyTransportFailure(now)
+    }
+    // Fork patch (local-capacity): kernel admission refused locally (no_capacity /
+    // runtime overloaded). Not a provider signal: try another unit, open no circuit.
+    if (isLocalCapacityRefusal(workerCode, message)) {
+      return continueWithoutCooldown({
+        scope: 'worker',
+        reason: 'local_capacity',
+        retrySameAccount: false,
+      })
     }
     if (isFableModel(model) && (status === 408 || status === 504 || /timeout/i.test(message))) {
       return {
